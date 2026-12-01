@@ -54,7 +54,7 @@ Kick-off times are flagged **Confirmed** or **Provisional**, matching whether ma
 
 **🖶 Print** — full season on one A4 page: every fixture, every seat's status, running financials.
 
-**📄 Share available** — a flyer listing all 19 home fixtures with their current situation (available count, "Played", or "0 available"), for sending to contacts. Uses the browser's print dialog — choose *Save as PDF*.
+**📄 Share available / Share with prices** — two buttons, one flyer layout. The priced version adds a price-per-ticket line (Adult / Student / Child, from Settings rates) and saves as `MCFC-tickets-available-DATEF.pdf` (F suffix); the other has no prices. A flyer listing all 19 home fixtures with their current situation (available count, "Played", or "0 available"), for sending to contacts. Uses the browser's print dialog — choose *Save as PDF*.
 
 ## Updating the app
 
