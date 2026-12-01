@@ -29,7 +29,6 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           const { GIST_ID, NTFY_TOPIC, OWNER, REPO_NAME } = process.env;
-          const WINDOW = Number(process.env.WINDOW_DAYS || 14);
           if (!GIST_ID) throw new Error('Repository variable GIST_ID is not set.');
           if (!NTFY_TOPIC) throw new Error('Repository secret NTFY_TOPIC is not set.');
 
@@ -61,6 +60,9 @@ jobs:
           if (!Array.isArray(snap) || !snap.length) {
             throw new Error('Gist has no fixtureSnapshot yet. Open the app once (v1.35.0 or later) so it syncs, then re-run.');
           }
+          // Window is set in the app (Settings > Exchange alerts); falls back to 14
+          const wd = Number(data.exchangeWindowDays || (data.settings && data.settings.exchangeWindowDays));
+          const WINDOW = (wd >= 1 && wd <= 60) ? wd : Number(process.env.WINDOW_DAYS || 14);
           const seats = data.seats || ['Neil', 'Sam', 'Maia', 'Sarah'];
           const assignments = data.assignments || {};
 

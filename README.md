@@ -35,7 +35,7 @@ Optional, set up whenever:
 
 - **Fixture check (Settings → Fixture check)**: paste your own Anthropic Console API key (console.anthropic.com) to check mancity.com for date/kick-off/result changes from inside the app. Billed to your own Console credit. A no-key fallback ("copy a prompt for a Claude chat") also works, using the `mcfc-fixture-update` skill.
 - **App lock (Settings → App lock)**: generate a username + password in-app, paste the resulting hash into `index.html` (replacing the `APP_AUTH_HASH` constant near the top), redeploy. Deterrent only — this is a public repo, so it stops someone stumbling on the link, not a determined attacker.
-- **Exchange alerts (Settings → Exchange alerts)**: from 14 days before a home fixture, any seat still **Pending** triggers an amber banner in the app (with a one-tap *Mark Listed*) and a daily push notification to your phone until every seat is decided or Listed. Setup, once:
+- **Exchange alerts (Settings → Exchange alerts)**: from 14 days before a home fixture (changeable in the app, 1–60 days), any seat still **Pending** triggers an amber banner in the app (with a one-tap *Mark Listed*) and a daily push notification to your phone until every seat is decided or Listed. Setup, once:
   1. Settings → Exchange alerts → *Generate topic*. Install the free **ntfy** app and subscribe to that topic. *Send test notification* confirms it.
   2. Repo → Settings → Secrets and variables → Actions: add secret `NTFY_TOPIC` (the topic) and variable `GIST_ID` (your gist ID).
   3. Add file → Create new file → type `.github/workflows/exchange-reminder.yml` as the name and paste the workflow in.

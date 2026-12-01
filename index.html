@@ -588,6 +588,9 @@
    instead of a comment that drifts out of sync with the real thing.
    ===================================================================== */
 const CHANGELOG = [
+  {version:'1.36.0', date:'2026-12-01', notes:[
+    'New: set how many days before a fixture exchange alerts start (Settings \u2192 Exchange alerts, 1\u201360, default 14). It applies to both the front-page banner and the daily push notification, and syncs across devices.'
+  ]},
   {version:'1.35.0', date:'2026-12-01', notes:[
     'New: exchange alerts. Any fixture within 14 days that still has a Pending seat now shows an amber banner on the front page, with a one-tap Mark Listed (asks you to confirm first) and tap-through to the fixture.',
     'New: daily push notification via a GitHub Action and ntfy.sh, so it reaches your phone with the app closed. It repeats each morning from 14 days out until no seat is Pending. Set up under Settings \u2192 Exchange alerts (topic generator, test button, steps).',
@@ -892,6 +895,7 @@ const DEFAULT_SETTINGS = {
   // change this label (Settings) when the season rolls over.
   seasonLabel: '2026/27',
   totalGames: 19,
+  exchangeWindowDays: 14,  // alert window: days before a fixture to start flagging Pending seats
   fxRate: 1.17,            // GBP -> EUR mid-market rate
   fxRateSetDate: '2026-07-15', // set once a year — see Settings to refresh
   seatCost: { Neil:875, Sam:245, Maia:540, Sarah:875 }, // annual cost per seat, EUR
@@ -1131,6 +1135,7 @@ function currentCloudPayload(){
     assignments: assignments,
     // Read by the GitHub Actions reminder (it can't see FIXTURES inside index.html)
     seats: SEATS,
+    exchangeWindowDays: exchangeWindow(),
     fixtureSnapshot: FIXTURES.map(f=>({
       id: f.id,
       opp: f.opp,
@@ -1350,7 +1355,12 @@ function exchangeSettingsHTML(){
   return `
     <div class="settings-section">
       <h3>Exchange alerts</h3>
-      <p style="font-size:11.5px;color:var(--ink-soft);margin:0 0 8px;">From ${EXCHANGE_WINDOW_DAYS} days before a fixture, you get a push notification every morning while any seat is still Pending, until each is decided or Listed. The front page also shows a banner. Notifications come from a free daily GitHub Action via ntfy.sh, so they arrive even when the app is closed.</p>
+      <p style="font-size:11.5px;color:var(--ink-soft);margin:0 0 8px;">From the number of days set below before a fixture, you get a push notification every morning while any seat is still Pending, until each is decided or Listed. The front page also shows a banner. Notifications come from a free daily GitHub Action via ntfy.sh, so they arrive even when the app is closed.</p>
+      <div style="display:flex; gap:8px; align-items:center; margin:0 0 10px;">
+        <label for="xaDays" style="font-size:12.5px;">Start alerts</label>
+        <input type="number" id="xaDays" min="1" max="60" value="${exchangeWindow()}" style="width:64px;" onchange="setExchangeWindow(this.value)">
+        <span style="font-size:12.5px;">days before each fixture</span>
+      </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         ${topic ? `<code style="font-size:12px;background:var(--card);border:1px solid var(--line);padding:5px 8px;border-radius:6px;">${topic}</code>
           <button type="button" class="backup-btn" onclick="copyNtfyTopic()">Copy topic</button>
@@ -1538,10 +1548,21 @@ function daysBetween(isoDate){
 }
 
 /* ================= EXCHANGE ALERT =================
-   Fixtures inside EXCHANGE_WINDOW_DAYS with any seat still Pending: nobody has decided
+   Fixtures inside the alert window (settings.exchangeWindowDays, default 14) with any seat still Pending: nobody has decided
    what to do with the ticket, so it risks going unsold. The same rule drives the daily
    GitHub Actions push reminder (see .github/workflows/exchange-reminder.yml). */
-const EXCHANGE_WINDOW_DAYS = 14;
+function exchangeWindow(){
+  const n = parseInt(settings.exchangeWindowDays, 10);
+  return (n >= 1 && n <= 60) ? n : 14;
+}
+function setExchangeWindow(v){
+  const n = parseInt(v, 10);
+  if(!(n >= 1 && n <= 60)){ showToast('Enter a number from 1 to 60'); openSettings(); return; }
+  settings.exchangeWindowDays = n;
+  saveSettings();
+  render();
+  showToast('Alert window set to ' + n + ' days');
+}
 function daysUntilFixture(f){
   const d = new Date(fixtureDateStr(f)+'T00:00:00');
   const t = new Date(); t.setHours(0,0,0,0);
@@ -1551,7 +1572,7 @@ function exchangeAlertItems(){
   const out = [];
   FIXTURES.forEach(f=>{
     const days = daysUntilFixture(f);
-    if(days < 0 || days > EXCHANGE_WINDOW_DAYS) return;
+    if(days < 0 || days > exchangeWindow()) return;
     ensureAssignment(f.id);
     const pending = SEATS.filter(s=>assignments[f.id][s].status === 'pending');
     if(pending.length) out.push({f, days, pending});
@@ -1565,7 +1586,7 @@ function renderExchangeAlert(){
   if(!items.length){ el.innerHTML = ''; return; }
   el.innerHTML = `<div class="xa-box">
     <p class="xa-title">⚠ Action needed — list on the club exchange</p>
-    <p class="xa-sub">Within ${EXCHANGE_WINDOW_DAYS} days with seats still Pending. Decide who is going, or list them before they go unsold.</p>
+    <p class="xa-sub">Within ${exchangeWindow()} days with seats still Pending. Decide who is going, or list them before they go unsold.</p>
     ${items.map(({f,days,pending})=>{
       const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : 'in ' + days + ' days';
       const dstr = new Date(fixtureDateStr(f)+'T12:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
