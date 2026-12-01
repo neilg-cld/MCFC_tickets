@@ -285,6 +285,17 @@
     max-width:900px; margin:14px auto 0; padding:0 20px;
     display:flex; gap:8px; flex-wrap:wrap; align-items:center;
   }
+  .exchange-alert-wrap{max-width:900px; margin:12px auto 0; padding:0 20px;}
+  .exchange-alert-wrap:empty{display:none;}
+  .xa-box{border:1.5px solid #E0A33A; background:var(--amber-bg); border-radius:12px; padding:12px 14px;}
+  .xa-title{font-size:13px; font-weight:700; color:#8C5E12; margin:0 0 2px;}
+  .xa-sub{font-size:11.5px; color:#8C5E12; margin:0 0 8px;}
+  .xa-row{display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid #F0D9A8; flex-wrap:wrap;}
+  .xa-info{flex:1; min-width:160px; cursor:pointer;}
+  .xa-opp{font-size:13px; font-weight:600; color:var(--ink);}
+  .xa-meta{font-size:11.5px; color:var(--ink-soft);}
+  .xa-btn{font-size:11.5px; padding:6px 12px; border-radius:999px; border:1px solid #B97A12; background:#fff; color:#8C5E12; font-weight:600; cursor:pointer;}
+  .xa-btn:hover{background:#B97A12; color:#fff;}
   .freshness-pill{
     font-size:11.5px; padding:6px 12px; border-radius:999px; display:inline-flex; align-items:center; gap:6px;
     border:1px solid var(--line); background:var(--card); color:var(--ink-soft);
@@ -506,6 +517,7 @@
 </div>
 
 <div class="freshness-bar" id="freshnessBar"></div>
+<div class="exchange-alert-wrap" id="exchangeAlert"></div>
 
 <main>
   <div class="access-section">
@@ -576,6 +588,11 @@
    instead of a comment that drifts out of sync with the real thing.
    ===================================================================== */
 const CHANGELOG = [
+  {version:'1.35.0', date:'2026-12-01', notes:[
+    'New: exchange alerts. Any fixture within 14 days that still has a Pending seat now shows an amber banner on the front page, with a one-tap Mark Listed (asks you to confirm first) and tap-through to the fixture.',
+    'New: daily push notification via a GitHub Action and ntfy.sh, so it reaches your phone with the app closed. It repeats each morning from 14 days out until no seat is Pending. Set up under Settings \u2192 Exchange alerts (topic generator, test button, steps).',
+    'The cloud copy now includes a list of fixtures and seats so the daily job can read it. Existing gists update themselves the next time the app opens.'
+  ]},
   {version:'1.34.1', date:'2026-10-28', notes:[
     'Fixed results not being picked up for earlier matches. The fixture check only looked back 4 days for results, so any match played longer ago with no score recorded was never asked about. It now always includes every played fixture that has no result, however old, and tells Claude the result is missing.'
   ]},
@@ -1073,7 +1090,7 @@ async function saveAssignments(){ await persistAssignmentsLocal(); scheduleCloud
    it. Fine for fixture/seat data; don't put anything sensitive in this app. */
 const GIST_FILENAME = 'mancity-season-tickets.json';
 const GH_API = 'https://api.github.com';
-const CK = { token:'mcfc:ghToken', gist:'mcfc:gistId', stamp:'mcfc:remoteStamp', last:'mcfc:lastSync', anthropicKey:'mcfc:anthropicKey', unlocked:'mcfc:unlocked' };
+const CK = { token:'mcfc:ghToken', gist:'mcfc:gistId', stamp:'mcfc:remoteStamp', last:'mcfc:lastSync', anthropicKey:'mcfc:anthropicKey', unlocked:'mcfc:unlocked', ntfy:'mcfc:ntfyTopic' };
 
 function ckGet(k){ try{ return localStorage.getItem(k) || ''; }catch(e){ return ''; } }
 function ckPut(k,v){ try{ v ? localStorage.setItem(k,v) : localStorage.removeItem(k); }catch(e){} }
@@ -1111,7 +1128,15 @@ function currentCloudPayload(){
     appVersion: APP_VERSION,
     updatedAt: new Date().toISOString(),
     settings: settings,
-    assignments: assignments
+    assignments: assignments,
+    // Read by the GitHub Actions reminder (it can't see FIXTURES inside index.html)
+    seats: SEATS,
+    fixtureSnapshot: FIXTURES.map(f=>({
+      id: f.id,
+      opp: f.opp,
+      date: fixtureDateStr(f),
+      kickoff: settings.kickoffs[f.id] || ''
+    }))
   };
 }
 
@@ -1145,6 +1170,8 @@ async function cloudPull(opts){
     cloudLastError = '';
     render();
     if(!opts.silent) showToast('Pulled latest from cloud');
+    // Older gists have no fixture snapshot; write one so the daily reminder can read it.
+    if(!payload.fixtureSnapshot) scheduleCloudPush();
     return true;
   }catch(e){
     cloudLastError = e.message;
@@ -1286,6 +1313,63 @@ function copyGistId(){
   );
 }
 
+/* ================= EXCHANGE REMINDERS (ntfy push) ================= */
+function ntfyTopic(){ return ckGet(CK.ntfy); }
+function generateNtfyTopic(){
+  if(ntfyTopic() && !confirm('Replace the current topic? You will need to update the NTFY_TOPIC secret on GitHub and re-subscribe in the ntfy app.')) return;
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const buf = new Uint8Array(20);
+  crypto.getRandomValues(buf);
+  let t = 'mcfc-';
+  buf.forEach(b=>{ t += chars[b % chars.length]; });
+  ckPut(CK.ntfy, t);
+  openSettings();
+}
+function copyNtfyTopic(){
+  const t = ntfyTopic();
+  if(!t) return;
+  navigator.clipboard.writeText(t).then(()=>showToast('Topic copied'), ()=>showToast(t));
+}
+async function sendNtfyTest(){
+  const t = ntfyTopic();
+  if(!t){ showToast('Generate a topic first'); return; }
+  try{
+    const r = await fetch('https://ntfy.sh/' + encodeURIComponent(t), {
+      method:'POST',
+      headers:{ 'Title':'MCFC tickets - test', 'Tags':'ticket' },
+      body:'Test notification. If you can read this, push alerts are working on this device.'
+    });
+    showToast(r.ok ? 'Test sent - check your phone' : 'ntfy replied ' + r.status);
+  }catch(e){
+    showToast('Could not reach ntfy.sh - ' + e.message);
+  }
+}
+function exchangeSettingsHTML(){
+  const topic = ntfyTopic();
+  const gid = cloudGistId();
+  return `
+    <div class="settings-section">
+      <h3>Exchange alerts</h3>
+      <p style="font-size:11.5px;color:var(--ink-soft);margin:0 0 8px;">From ${EXCHANGE_WINDOW_DAYS} days before a fixture, you get a push notification every morning while any seat is still Pending, until each is decided or Listed. The front page also shows a banner. Notifications come from a free daily GitHub Action via ntfy.sh, so they arrive even when the app is closed.</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        ${topic ? `<code style="font-size:12px;background:var(--card);border:1px solid var(--line);padding:5px 8px;border-radius:6px;">${topic}</code>
+          <button type="button" class="backup-btn" onclick="copyNtfyTopic()">Copy topic</button>
+          <button type="button" class="backup-btn" onclick="sendNtfyTest()">Send test notification</button>
+          <button type="button" class="backup-btn" onclick="generateNtfyTopic()">New topic</button>`
+        : `<button type="button" class="backup-btn" onclick="generateNtfyTopic()">Generate topic</button>`}
+      </div>
+      <p style="font-size:11.5px;color:var(--ink-soft);margin:8px 0 4px;"><strong>One-off setup</strong></p>
+      <ol style="font-size:11.5px;color:var(--ink-soft);margin:0;padding-left:18px;line-height:1.5;">
+        <li>Install the free <strong>ntfy</strong> app on each phone that should be alerted and subscribe to the topic above.</li>
+        <li>In the GitHub repo: Settings &rarr; Secrets and variables &rarr; Actions. Add a <strong>secret</strong> named <code>NTFY_TOPIC</code> (the topic above) and a <strong>variable</strong> named <code>GIST_ID</code>${gid ? ' (<code>' + gid + '</code>)' : ''}.</li>
+        <li>Add the workflow file <code>.github/workflows/exchange-reminder.yml</code> (Add file &rarr; Create new file, type the full path).</li>
+        <li>Actions tab &rarr; Exchange reminder &rarr; Run workflow, to test.</li>
+      </ol>
+      <p style="font-size:11.5px;color:var(--ink-soft);margin:8px 0 0;">The topic works like a password: anyone who knows it can read or send to it. ntfy.sh will see opponent names and seat counts. GitHub pauses scheduled workflows after about 60 days of no repo activity, so if alerts stop, re-enable the workflow in the Actions tab.</p>
+    </div>
+  `;
+}
+
 /* ================= HELPERS ================= */
 function fmtMoney(n){
   const v = Number(n)||0;
@@ -1311,6 +1395,10 @@ function fixtureDate(f){
   const override = settings.fixtureOverrides[f.id];
   const dateStr = (override && override.date) ? override.date : f.date;
   return new Date(dateStr+'T12:00:00');
+}
+function fixtureDateStr(f){
+  const override = settings.fixtureOverrides[f.id];
+  return (override && override.date) ? override.date : f.date;
 }
 function getScore(fid){
   const override = settings.fixtureOverrides[fid];
@@ -1447,6 +1535,61 @@ function daysBetween(isoDate){
   const then = new Date(isoDate+'T00:00:00');
   const now = new Date();
   return Math.floor((now - then) / (1000*60*60*24));
+}
+
+/* ================= EXCHANGE ALERT =================
+   Fixtures inside EXCHANGE_WINDOW_DAYS with any seat still Pending: nobody has decided
+   what to do with the ticket, so it risks going unsold. The same rule drives the daily
+   GitHub Actions push reminder (see .github/workflows/exchange-reminder.yml). */
+const EXCHANGE_WINDOW_DAYS = 14;
+function daysUntilFixture(f){
+  const d = new Date(fixtureDateStr(f)+'T00:00:00');
+  const t = new Date(); t.setHours(0,0,0,0);
+  return Math.round((d - t) / 86400000);
+}
+function exchangeAlertItems(){
+  const out = [];
+  FIXTURES.forEach(f=>{
+    const days = daysUntilFixture(f);
+    if(days < 0 || days > EXCHANGE_WINDOW_DAYS) return;
+    ensureAssignment(f.id);
+    const pending = SEATS.filter(s=>assignments[f.id][s].status === 'pending');
+    if(pending.length) out.push({f, days, pending});
+  });
+  return out;
+}
+function renderExchangeAlert(){
+  const el = document.getElementById('exchangeAlert');
+  if(!el) return;
+  const items = exchangeAlertItems();
+  if(!items.length){ el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="xa-box">
+    <p class="xa-title">⚠ Action needed — list on the club exchange</p>
+    <p class="xa-sub">Within ${EXCHANGE_WINDOW_DAYS} days with seats still Pending. Decide who is going, or list them before they go unsold.</p>
+    ${items.map(({f,days,pending})=>{
+      const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : 'in ' + days + ' days';
+      const dstr = new Date(fixtureDateStr(f)+'T12:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+      return `<div class="xa-row">
+        <div class="xa-info" onclick="openFixture('${f.id}')">
+          <div class="xa-opp">v ${f.opp}</div>
+          <div class="xa-meta">${dstr} · ${when} · ${pending.length} Pending (${pending.join(', ')})</div>
+        </div>
+        <button type="button" class="xa-btn" onclick="markFixtureListed('${f.id}')">Mark Listed</button>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+async function markFixtureListed(fid){
+  const f = FIXTURES.find(x=>x.id===fid);
+  if(!f) return;
+  ensureAssignment(fid);
+  const pending = SEATS.filter(s=>assignments[fid][s].status === 'pending');
+  if(!pending.length) return;
+  if(!confirm('Mark ' + pending.join(', ') + ' as Listed for City v ' + f.opp + '?\n\nOnly do this once the ticket(s) are actually listed on the club exchange.')) return;
+  pending.forEach(s=>{ assignments[fid][s].status = 'listed'; });
+  await saveAssignments();
+  render();
+  showToast('Marked ' + pending.length + ' as Listed');
 }
 
 function renderFreshnessBar(){
@@ -1924,6 +2067,7 @@ function render(){
   renderStats();
   renderNextFixture();
   renderFreshnessBar();
+  renderExchangeAlert();
   renderAccessTracker();
   renderList();
 }
@@ -2650,6 +2794,8 @@ function openSettings(){
       `}
       <p id="syncStatus" style="font-size:11.5px;color:var(--ink-soft);margin:8px 0 0;"></p>
     </div>
+
+    ${exchangeSettingsHTML()}
 
     <div class="settings-section">
       <h3>Contacts</h3>

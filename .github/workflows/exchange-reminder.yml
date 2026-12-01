@@ -1,0 +1,113 @@
+name: Exchange reminder
+
+# Daily push reminder (via ntfy.sh) when a home fixture is 14 days or less away
+# and any seat is still Pending - i.e. the ticket may go unsold.
+# Reads the season data from your secret gist; needs no token.
+#
+# Setup (repo Settings > Secrets and variables > Actions):
+#   Secret:   NTFY_TOPIC  - the topic shown in the app under Settings > Exchange alerts
+#   Variable: GIST_ID     - the gist ID used by the app
+
+on:
+  schedule:
+    - cron: '0 8 * * *'   # 08:00 UTC daily (09:00 UK summer, 08:00 UK winter)
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check fixtures and notify
+        env:
+          GIST_ID: ${{ vars.GIST_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          WINDOW_DAYS: '14'
+        run: |
+          node --input-type=module <<'JS'
+          const { GIST_ID, NTFY_TOPIC, OWNER, REPO_NAME } = process.env;
+          const WINDOW = Number(process.env.WINDOW_DAYS || 14);
+          if (!GIST_ID) throw new Error('Repository variable GIST_ID is not set.');
+          if (!NTFY_TOPIC) throw new Error('Repository secret NTFY_TOPIC is not set.');
+
+          async function load() {
+            const r = await fetch('https://api.github.com/gists/' + GIST_ID, {
+              headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'mcfc-exchange-reminder' }
+            });
+            if (r.ok) {
+              const g = await r.json();
+              const files = g.files || {};
+              const f = files['mancity-season-tickets.json'] || Object.values(files)[0];
+              if (f) {
+                if (f.truncated || f.content == null) {
+                  const raw = await fetch(f.raw_url);
+                  if (raw.ok) return JSON.parse(await raw.text());
+                } else {
+                  return JSON.parse(f.content);
+                }
+              }
+            }
+            // Fallback: raw URL (not rate-limited the same way)
+            const raw = await fetch(`https://gist.githubusercontent.com/${OWNER}/${GIST_ID}/raw/mancity-season-tickets.json`);
+            if (!raw.ok) throw new Error('Could not read gist (HTTP ' + r.status + ' / ' + raw.status + ').');
+            return JSON.parse(await raw.text());
+          }
+
+          const data = await load();
+          const snap = data.fixtureSnapshot;
+          if (!Array.isArray(snap) || !snap.length) {
+            throw new Error('Gist has no fixtureSnapshot yet. Open the app once (v1.35.0 or later) so it syncs, then re-run.');
+          }
+          const seats = data.seats || ['Neil', 'Sam', 'Maia', 'Sarah'];
+          const assignments = data.assignments || {};
+
+          // UK "today" so the day count matches what the app shows
+          const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+          const dayNum = s => Math.round(Date.parse(s + 'T00:00:00Z') / 86400000);
+          const today = dayNum(todayStr);
+
+          const due = [];
+          for (const f of snap) {
+            const days = dayNum(f.date) - today;
+            if (days < 0 || days > WINDOW) continue;
+            const a = assignments[f.id] || {};
+            // a seat with no record yet counts as Pending (matches the app's default)
+            const pending = seats.filter(s => !a[s] || (a[s].status || 'pending') === 'pending');
+            if (pending.length) due.push({ f, days, pending });
+          }
+          due.sort((x, y) => x.days - y.days);
+
+          if (!due.length) {
+            console.log('Nothing to flag today (' + todayStr + ').');
+            process.exit(0);
+          }
+
+          const when = d => d === 0 ? 'TODAY' : d === 1 ? 'tomorrow' : 'in ' + d + ' days';
+          const lines = due.map(({ f, days, pending }) => {
+            const dt = new Date(f.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+            return `v ${f.opp} - ${dt} (${when(days)}): ${pending.length} Pending (${pending.join(', ')})`;
+          });
+          const body = lines.join('\n') + '\n\nList on the club exchange, or mark who is going.';
+          const urgent = due[0].days <= 7;
+
+          // Header values must be plain ASCII
+          const ascii = t => t.replace(/[^\x20-\x7E]/g, '');
+          const title = ascii(`MCFC tickets: ${due.length} fixture${due.length > 1 ? 's need' : ' needs'} action`);
+          const click = `https://${OWNER}.github.io/${REPO_NAME}/`;
+
+          const res = await fetch('https://ntfy.sh/' + encodeURIComponent(NTFY_TOPIC), {
+            method: 'POST',
+            headers: {
+              'Title': title,
+              'Priority': urgent ? 'high' : 'default',
+              'Tags': urgent ? 'warning,ticket' : 'ticket',
+              'Click': click
+            },
+            body
+          });
+          if (!res.ok) throw new Error('ntfy returned HTTP ' + res.status);
+          console.log('Sent reminder for ' + due.length + ' fixture(s).\n' + lines.join('\n'));
+          JS

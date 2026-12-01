@@ -18,9 +18,10 @@ Live at: `https://<your-username>.github.io/MCFC_tickets/`
 | `index.html` | The app itself |
 | `manifest.json` | Web app manifest — lets "Add to Home Screen" install it as a standalone app |
 | `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` | App icons |
+| `.github/workflows/exchange-reminder.yml` | Daily GitHub Action that sends the exchange reminder (optional) |
 | `README.md` | This file |
 
-All five files sit together at the repo root. Every deploy = upload the changed file(s) and let GitHub Pages redeploy (a minute or two).
+The app files sit together at the repo root; the workflow lives in `.github/workflows/`. Every deploy = upload the changed file(s) and let GitHub Pages redeploy (a minute or two).
 
 ## First-time setup
 
@@ -34,6 +35,13 @@ Optional, set up whenever:
 
 - **Fixture check (Settings → Fixture check)**: paste your own Anthropic Console API key (console.anthropic.com) to check mancity.com for date/kick-off/result changes from inside the app. Billed to your own Console credit. A no-key fallback ("copy a prompt for a Claude chat") also works, using the `mcfc-fixture-update` skill.
 - **App lock (Settings → App lock)**: generate a username + password in-app, paste the resulting hash into `index.html` (replacing the `APP_AUTH_HASH` constant near the top), redeploy. Deterrent only — this is a public repo, so it stops someone stumbling on the link, not a determined attacker.
+- **Exchange alerts (Settings → Exchange alerts)**: from 14 days before a home fixture, any seat still **Pending** triggers an amber banner in the app (with a one-tap *Mark Listed*) and a daily push notification to your phone until every seat is decided or Listed. Setup, once:
+  1. Settings → Exchange alerts → *Generate topic*. Install the free **ntfy** app and subscribe to that topic. *Send test notification* confirms it.
+  2. Repo → Settings → Secrets and variables → Actions: add secret `NTFY_TOPIC` (the topic) and variable `GIST_ID` (your gist ID).
+  3. Add file → Create new file → type `.github/workflows/exchange-reminder.yml` as the name and paste the workflow in.
+  4. Actions tab → *Exchange reminder* → *Run workflow* to test. It then runs daily at 08:00 UTC.
+
+  Notes: the topic works like a password. GitHub pauses scheduled workflows after about 60 days with no repo activity (re-enable in the Actions tab if alerts stop). Cron can run a few minutes late.
 - **Contacts (Settings → Contacts)**: save people you regularly give tickets to. Syncs with everything else.
 
 ## What it tracks
