@@ -436,7 +436,6 @@
   .av-fixture .av-count-label{font-size:7.5px; text-transform:uppercase; letter-spacing:0.03em; color:#5B6B80;}
   .av-cta{background:#EEF6FC; border:2px solid #6CABDD; border-radius:10px; padding:10px 16px; margin-top:14px; text-align:center;}
   .av-cta .av-cta-line{font-size:12.5px; color:#142032; margin:0 0 4px;}
-  .av-cta .av-cta-prices{font-size:15px; font-weight:700; color:#101C33; margin:0 0 4px;}
   .av-cta .av-cta-phone{font-family:'Teko',sans-serif; font-size:26px; font-weight:700; color:#101C33; letter-spacing:0.02em;}
   .av-empty{padding:24px; text-align:center; color:#5B6B80; font-size:13px; border:1px dashed #D8DFE7; border-radius:10px;}
   .av-footer{margin-top:12px; padding-top:6px; border-top:1px solid #D8DFE7; font-size:8.5px; color:#9AA6B2; text-align:center;}
@@ -493,8 +492,7 @@
       <div class="top-actions-row">
         <button class="settings-btn" onclick="openSettings()">⚙ Settings</button>
         <button class="settings-btn" onclick="printSeason()">🖶 Print</button>
-        <button class="settings-btn" onclick="printAvailable(false)">📄 Share available</button>
-        <button class="settings-btn" onclick="printAvailable(true)">📄 Share with prices</button>
+        <button class="settings-btn" onclick="printAvailable()">📄 Share available</button>
       </div>
       <span class="version-tag" id="appVersion"></span>
     </div>
@@ -590,8 +588,11 @@
    instead of a comment that drifts out of sync with the real thing.
    ===================================================================== */
 const CHANGELOG = [
+  {version:'1.38.0', date:'2026-12-04', notes:[
+    'Removed the "Share with prices" button and the priced flyer added in 1.37.0. Back to the single "Share available" flyer (no prices, "reserve your tickets or check pricing" wording).'
+  ]},
   {version:'1.37.0', date:'2026-12-01', notes:[
-    'New: two share buttons. "Share available" is unchanged (no prices, file name MCFC-tickets-available-DATE). "Share with prices" adds a price-per-ticket line (Adult / Student / Child, from your Settings rates) and saves as MCFC-tickets-available-DATEF, so you can tell the two apart. Both still fit on one A4 page.'
+    'Added a second share button, "Share with prices" (price line plus an F-suffix file name). Removed again in 1.38.0.'
   ]},
   {version:'1.36.0', date:'2026-12-01', notes:[
     'New: set how many days before a fixture exchange alerts start (Settings \u2192 Exchange alerts, 1\u201360, default 14). It applies to both the front-page banner and the daily push notification, and syncs across devices.'
@@ -2185,7 +2186,7 @@ function printSeason(){
 // "Available" means Pending — a seat holder hasn't claimed it for that fixture yet.
 // Deliberately doesn't say whose seat it is; that's internal detail nobody outside
 // the family needs, and keeps the flyer simple to scan.
-function buildAvailablePrintView(withPrices){
+function buildAvailablePrintView(){
   const printedOn = new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
   const allFixtures = FIXTURES
     .map(f=>{
@@ -2227,12 +2228,6 @@ function buildAvailablePrintView(withPrices){
       </div>`;
   }).join('');
 
-  // Priced version shows the app's Friends & Family rates (EUR) as plain prices.
-  const priceLine = [['adult','Adult'],['student','Student'],['child','Child']]
-    .filter(([k])=>settings.resale && settings.resale[k])
-    .map(([k,label])=>`${label} \u20AC${Math.round(settings.resale[k].fnf)}`)
-    .join(' \u00B7 ');
-
   const phone = settings.reservationPhone || '(add your number in Settings → Sharing)';
 
   // No big branded masthead by default — a slim title line only, to leave room for
@@ -2250,8 +2245,7 @@ function buildAvailablePrintView(withPrices){
     <div class="av-grid">${rowsHTML}</div>
 
     <div class="av-cta">
-      <p class="av-cta-line">${withPrices ? 'Message me privately to reserve your tickets' : 'Message me privately to reserve your tickets or check pricing'}</p>
-      ${withPrices ? `<div class="av-cta-prices">Price per ticket: ${priceLine}</div>` : ''}
+      <p class="av-cta-line">Message me privately to reserve your tickets or check pricing</p>
       <div class="av-cta-phone">${phone}</div>
     </div>
 
@@ -2259,15 +2253,8 @@ function buildAvailablePrintView(withPrices){
   `;
 }
 
-function printAvailable(withPrices){
-  buildAvailablePrintView(!!withPrices);
-  // "Save as PDF" takes its file name from the page title: add an F suffix on the priced version.
-  const d = new Date();
-  const stamp = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
-  const originalTitle = document.title;
-  document.title = 'MCFC-tickets-available-' + stamp + (withPrices ? 'F' : '');
-  const restore = ()=>{ document.title = originalTitle; window.removeEventListener('afterprint', restore); };
-  window.addEventListener('afterprint', restore);
+function printAvailable(){
+  buildAvailablePrintView();
   setTimeout(()=>window.print(), 50);
 }
 
