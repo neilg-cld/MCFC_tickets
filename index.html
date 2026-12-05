@@ -414,7 +414,7 @@
   .av-slim-header{border-bottom:2px solid #101C33; padding-bottom:6px; margin-bottom:12px;}
   .av-slim-title-row{display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:6px;}
   .av-slim-title{font-family:'Teko',sans-serif; font-size:22px; font-weight:700; color:#101C33; letter-spacing:0.01em;}
-  .av-asat{font-size:13px; font-weight:800; color:#101C33;}
+  .av-asat{font-size:17px; font-weight:800; color:#fff; background:#101C33; padding:3px 12px; border-radius:6px; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
   .av-slim-meta{font-size:9px; color:#5B6B80; display:block; margin-top:2px;}
   .av-grid{display:grid; grid-template-columns:1fr 1fr; gap:8px 10px;}
   .av-fixture{border:1px solid #D8DFE7; border-left:4px solid #6CABDD; border-radius:8px; padding:7px 10px; display:flex; justify-content:space-between; align-items:center; break-inside:avoid;}
@@ -588,6 +588,9 @@
    instead of a comment that drifts out of sync with the real thing.
    ===================================================================== */
 const CHANGELOG = [
+  {version:'1.39.0', date:'2026-12-05', notes:[
+    'Share available flyer: the "As at" date in the header is now larger, in a dark badge so it stands out. The PDF file name now carries the date code (MCFC-tickets-available-YYYY-MM-DD) when you choose Save as PDF.'
+  ]},
   {version:'1.38.0', date:'2026-12-04', notes:[
     'Removed the "Share with prices" button and the priced flyer added in 1.37.0. Back to the single "Share available" flyer (no prices, "reserve your tickets or check pricing" wording).'
   ]},
@@ -2255,6 +2258,13 @@ function buildAvailablePrintView(){
 
 function printAvailable(){
   buildAvailablePrintView();
+  // "Save as PDF" takes its file name from the page title, so add the date code to it.
+  const d = new Date();
+  const stamp = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  const originalTitle = document.title;
+  document.title = 'MCFC-tickets-available-' + stamp;
+  const restore = ()=>{ document.title = originalTitle; window.removeEventListener('afterprint', restore); };
+  window.addEventListener('afterprint', restore);
   setTimeout(()=>window.print(), 50);
 }
 
