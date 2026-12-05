@@ -1,0 +1,121 @@
+name: Settle reminder
+
+# Daily push reminder (via ntfy.sh) to update records for matches already played:
+#   - any seat still Pending or Listed (no final outcome recorded)
+#   - any Guest / Sold / Transferred seat with a fee set but not marked paid
+# Uses the same gist, GIST_ID variable and NTFY_TOPIC secret as the exchange reminder.
+
+on:
+  schedule:
+    - cron: '30 10 * * *'   # 10:30 UTC daily
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check played fixtures and notify
+        env:
+          GIST_ID: ${{ vars.GIST_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          node --input-type=module <<'JS'
+          const { GIST_ID, NTFY_TOPIC, OWNER, REPO_NAME } = process.env;
+          if (!GIST_ID) throw new Error('Repository variable GIST_ID is not set.');
+          if (!NTFY_TOPIC) throw new Error('Repository secret NTFY_TOPIC is not set.');
+
+          async function load() {
+            const r = await fetch('https://api.github.com/gists/' + GIST_ID, {
+              headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'mcfc-settle-reminder' }
+            });
+            if (r.ok) {
+              const g = await r.json();
+              const files = g.files || {};
+              const f = files['mancity-season-tickets.json'] || Object.values(files)[0];
+              if (f) {
+                if (f.truncated || f.content == null) {
+                  const raw = await fetch(f.raw_url);
+                  if (raw.ok) return JSON.parse(await raw.text());
+                } else {
+                  return JSON.parse(f.content);
+                }
+              }
+            }
+            const raw = await fetch(`https://gist.githubusercontent.com/${OWNER}/${GIST_ID}/raw/mancity-season-tickets.json`);
+            if (!raw.ok) throw new Error('Could not read gist (HTTP ' + r.status + ' / ' + raw.status + ').');
+            return JSON.parse(await raw.text());
+          }
+
+          const data = await load();
+          const snap = data.fixtureSnapshot;
+          if (!Array.isArray(snap) || !snap.length) {
+            throw new Error('Gist has no fixtureSnapshot yet. Open the app once (v1.35.0 or later) so it syncs, then re-run.');
+          }
+          const seats = data.seats || ['Neil', 'Sam', 'Maia', 'Sarah'];
+          const assignments = data.assignments || {};
+
+          // UK "today"; a match counts as played from the day after its date
+          const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+          const dayNum = s => Math.round(Date.parse(s + 'T00:00:00Z') / 86400000);
+          const today = dayNum(todayStr);
+
+          const nameOf = st => st.status === 'guest' ? st.guestName : st.status === 'sold' ? st.buyerName : st.recipientName;
+          const label = { pending: 'Pending', listed: 'Listed' };
+
+          const items = [];
+          let unsettled = 0, owed = 0, owedTotal = 0;
+          for (const f of snap) {
+            if (dayNum(f.date) >= today) continue;          // not played yet
+            const a = assignments[f.id] || {};
+            const parts = [];
+            for (const s of seats) {
+              const st = a[s] || { status: 'pending' };
+              const status = st.status || 'pending';
+              if (status === 'pending' || status === 'listed') {
+                parts.push(`${s} ${label[status]}`);
+                unsettled++;
+              } else if (['guest', 'sold', 'transferred'].includes(status)) {
+                const amt = Number(st.amount) || 0;
+                if (amt > 0 && !st.paid) {
+                  const who = nameOf(st);
+                  parts.push(`${s} fee unpaid (€${Math.round(amt * 100) / 100}${who ? ', ' + who : ''})`);
+                  owed++; owedTotal += amt;
+                }
+              }
+            }
+            if (parts.length) items.push({ f, parts });
+          }
+
+          if (!items.length) {
+            console.log('All played fixtures settled and paid (' + todayStr + ').');
+            process.exit(0);
+          }
+
+          const lines = items.map(({ f, parts }) => {
+            const dt = new Date(f.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+            return `v ${f.opp}, ${dt}: ${parts.join('; ')}`;
+          });
+          const summary = [];
+          if (unsettled) summary.push(`${unsettled} seat${unsettled > 1 ? 's' : ''} with no final status`);
+          if (owed) summary.push(`${owed} fee${owed > 1 ? 's' : ''} not marked paid (€${Math.round(owedTotal * 100) / 100})`);
+          const body = summary.join(' and ') + '.\n\n' + lines.join('\n') + '\n\nUpdate your records in the app.';
+
+          const ascii = t => t.replace(/[^\x20-\x7E]/g, '');
+          const title = ascii(`MCFC tickets: update your records (${items.length} match${items.length > 1 ? 'es' : ''})`);
+          const res = await fetch('https://ntfy.sh/' + encodeURIComponent(NTFY_TOPIC), {
+            method: 'POST',
+            headers: {
+              'Title': title,
+              'Priority': 'default',
+              'Tags': 'memo,ticket',
+              'Click': `https://${OWNER}.github.io/${REPO_NAME}/`
+            },
+            body
+          });
+          if (!res.ok) throw new Error('ntfy returned HTTP ' + res.status);
+          console.log('Sent reminder.\n' + body);
+          JS

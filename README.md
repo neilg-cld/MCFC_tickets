@@ -19,6 +19,7 @@ Live at: `https://<your-username>.github.io/MCFC_tickets/`
 | `manifest.json` | Web app manifest — lets "Add to Home Screen" install it as a standalone app |
 | `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` | App icons |
 | `.github/workflows/exchange-reminder.yml` | Daily GitHub Action that sends the exchange reminder (optional) |
+| `.github/workflows/settle-reminder.yml` | Daily reminder to settle past-match statuses and unpaid fees (optional) |
 | `README.md` | This file |
 
 The app files sit together at the repo root; the workflow lives in `.github/workflows/`. Every deploy = upload the changed file(s) and let GitHub Pages redeploy (a minute or two).
@@ -42,6 +43,7 @@ Optional, set up whenever:
   4. Actions tab → *Exchange reminder* → *Run workflow* to test. It then runs daily at 08:00 UTC.
 
   Notes: the topic works like a password. GitHub pauses scheduled workflows after about 60 days with no repo activity (re-enable in the Actions tab if alerts stop). Cron can run a few minutes late.
+- **Settle reminder (daily, 10:30 UTC)**: a second workflow, `.github/workflows/settle-reminder.yml`, pushes a notification for any **played** match that still has a seat on Pending or Listed (no final status), or a Guest/Sold/Transferred fee that is not marked paid. A match counts as played from the day after. It uses the same `GIST_ID` variable and `NTFY_TOPIC` secret as the exchange reminder, so there is nothing extra to set up; it just needs the workflow file in the repo. It stays silent when everything is settled and paid.
 - **Contacts (Settings → Contacts)**: save people you regularly give tickets to. Syncs with everything else.
 
 ## What it tracks
